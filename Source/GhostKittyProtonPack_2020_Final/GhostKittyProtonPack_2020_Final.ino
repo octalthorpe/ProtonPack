@@ -7,6 +7,7 @@
    Some Reference Code from Eric Banker (Wand LED write helper function)
 ******************************************************************************************/
 
+//#define SERIAL_DEBUG 0
 
 /*********************************************************
     Initiate Libraries for the 28 segment bargraph
@@ -144,14 +145,14 @@ bool shouldVent = false;
 bool IsPlaying = false;
 
 // ******************* physical switch states ******************* //
-bool startpack = false;
-bool startwand = false;
+uint8_t startpack = 0;
+uint8_t startwand = 0;
 bool packidle = false;
-bool musicmode = false;
+uint8_t musicmode = 0;
 bool musicmodestart = false;
-bool fire = false;
+uint8_t fire = 0;
 bool fireButtonState = false;
-bool fire2 = false;
+uint8_t fire2 = 0;
 bool fire2ButtonState = false;
 
 // ******************* Cyclotron / Powercell timing variables ******************* //
@@ -171,11 +172,25 @@ const unsigned long firingwarning = 5000;
 const unsigned long firingalarm = 10000;
 const unsigned long venting_interval = 5000;
 
+#define SWITCH_ACTIVE_LOW 1
+#if SWITCH_ACTIVE_LOW == 1
+#define SwitchActive(a) (a==LOW)?true:false
+#define SwitchActiveString(a) (a==LOW)?"true":"false"
+#else
+#define SwitchActive(a) (a==HIGH)?true:false
+#define SwitchActiveString(a) (a==HIGH)?"true":"false"
+#endif
+
 /*************************************************************************
                                  SETUP Function
  *************************************************************************/
 void setup() {
   
+  #ifdef SERIAL_DEBUG
+  Serial.begin(38400);
+  Serial.print("Starting");
+  #endif 
+
   // ***** Start Communication with the DFPlayer ***** //
   mySoftwareSerial.begin(9600);
   myDFPlayer.begin(mySoftwareSerial);
@@ -188,15 +203,15 @@ void setup() {
   BarGraph.BGSeq();            // Initiaze the BarGraph               
 
   // ***** Assign Proton Pack Switches / Buttons ***** //
-  pinMode(STARTWAND_SWITCH, INPUT);
+  pinMode(STARTWAND_SWITCH, INPUT_PULLUP);
   digitalWrite(STARTWAND_SWITCH, HIGH);
-  pinMode(STARTPACK_SWITCH, INPUT);
+  pinMode(STARTPACK_SWITCH, INPUT_PULLUP);
   digitalWrite(STARTPACK_SWITCH, HIGH);
-  pinMode(MUSIC_SWITCH, INPUT);
+  pinMode(MUSIC_SWITCH, INPUT_PULLUP);
   digitalWrite(MUSIC_SWITCH, HIGH);
-  pinMode(FIRE_BUTTON, INPUT);
+  pinMode(FIRE_BUTTON, INPUT_PULLUP);
   digitalWrite(FIRE_BUTTON, HIGH);
-  pinMode(FIRE_BUTTON2, INPUT);
+  pinMode(FIRE_BUTTON2, INPUT_PULLUP);
   digitalWrite(FIRE_BUTTON2, HIGH);
   pinMode(VENTING, OUTPUT);
   digitalWrite(VENTING, HIGH);
@@ -221,7 +236,7 @@ void setup() {
   // ***** Start with LED's off ***** //
   clearLEDs();
 
-  // Add a delay to let the everything initilize
+  // Add a delay to let the everything initialize
   delay(500);
 }
 
@@ -234,7 +249,7 @@ void loop()
 {
   // put your main code here, to run repeatedly:
   unsigned long currentMillis = millis();
-
+  
   // Check Wand Switch Status
   startwand = digitalRead(STARTWAND_SWITCH);
   startpack = digitalRead(STARTPACK_SWITCH);
@@ -245,6 +260,23 @@ void loop()
 
   getWandSTATUS();
 
+  #ifdef SERIAL_DEBUG
+  Serial.print("Wand Switch:");
+  Serial.print(SwitchActiveString(startwand));
+  Serial.print("\n");
+  Serial.print("Pack Switch:");
+  Serial.print(SwitchActiveString(startpack));
+  Serial.print("\n");
+  Serial.print("Music Switch:");
+  Serial.print(SwitchActiveString(musicmode));
+  Serial.print("\n");
+  Serial.print("Fire1 Switch:");
+  Serial.print(SwitchActiveString(fire));
+  Serial.print("\n");
+  Serial.print("Fire2 Switch:");
+  Serial.print(SwitchActiveString(fire2));
+  Serial.print("\n");
+  #endif 
   /*
      Switch logic
      Activate Pack - Switch 1
@@ -256,9 +288,12 @@ void loop()
   /********************************************************************************
       Play / Change music (Fire Button 1) or Change Theme (Fire Button 2)
    ********************************************************************************/
-  if (musicmode == true)
+  if (SwitchActive(musicmode))
   {
-    if (fire2 == false &&  fire2ButtonState == false)
+#ifdef SERIAL_DEBUG
+      Serial.print("In Music Mode\n");
+#endif
+    if (SwitchActive(fire2) && fire2ButtonState == false)
     {
       if (STATUS == BOOTED)
       {
@@ -296,12 +331,12 @@ void loop()
     }
     else
     {
-      if (fire2 == true)
+      if (!SwitchActive(fire2))
       {
         fire2ButtonState = false;
       }
     }
-    if (fire == false && fireButtonState == false)
+    if (SwitchActive(fire) && fireButtonState == false)
     {
       fireButtonState = true;
       if (musicmodestart == false)
@@ -316,7 +351,7 @@ void loop()
     }
     else
     {
-      if (fire == true)
+      if (!SwitchActive(fire))
       {
         fireButtonState = false;
       }
@@ -324,16 +359,30 @@ void loop()
   }
   else
   {
+    #ifdef SERIAL_DEBUG
+      Serial.print("MusicMode = False\n");
+    #endif
     musicmodestart = false;
   }
   /********************************************************************************
       Logic routine, Checks for the wand status to activate the pack and wand features
    ********************************************************************************/
+  #ifdef SERIAL_DEBUG
+      Serial.print("WANDSTATUS:");
+      Serial.print(WANDSTATUS);
+      Serial.print("\n");
+  #endif
   if (WANDSTATUS == ON_PACK) // Turn on the Proton Pack if both the wand activate switch and Pack switch are ON
   {
+    #ifdef SERIAL_DEBUG
+      Serial.print("Pack ON\n");
+    #endif
     // ***** If Booting from a start start the booting routine ***** //
-    if (PowerOff == true && startpack == true ) // If fresh poweron
+    if (PowerOff == true && SwitchActive(startpack)) // If fresh poweron
     {
+      #ifdef SERIAL_DEBUG
+      Serial.print("State-->BOOTING\n");
+      #endif
       myDFPlayer.play(StartupTrack);
       BarGraph.initiateVariables(ACTIVE);
       STATUS = BOOTING;
@@ -350,6 +399,9 @@ void loop()
        * Logic routine for booting 
        */
       case BOOTING:
+        #ifdef SERIAL_DEBUG
+        Serial.print("Booting\n");
+        #endif
         PowerOff = false;
         BarGraph.sequencePackOn(currentMillis);
         setWandLightState(4, 7, currentMillis); //set sloblow red blinking
@@ -360,32 +412,43 @@ void loop()
          Logic routine for when the pack is fully booted, gun features work
       ********************************************************************************/
       case BOOTED:
+        #ifdef SERIAL_DEBUG
+        Serial.print("Booted\n");
+        #endif
         // ***** Based on the pack status and wand status run LED routine ***** //
         WandLightState(currentMillis);
-        //Serial.println(WANDLEDSTATUS);
         if (WANDLEDSTATUS == NORMAL)
         {
           BarGraph.sequencePackOn(currentMillis);
         }
-        if (IsPlaying == true && musicmode == false && WANDLEDSTATUS == NORMAL)
+        if (IsPlaying == true && SwitchActive(musicmode) && WANDLEDSTATUS == NORMAL)
         {
+          #ifdef SERIAL_DEBUG
+          Serial.print("Play Idle\n");
+          #endif
           myDFPlayer.loop(IdleMovieLoop);
         }
         /*
-                        If firing button is pushed, start firing sequence
+          If firing button is pushed, start firing sequence
         */
         fire = digitalRead(FIRE_BUTTON);
         fire2 = digitalRead(FIRE_BUTTON2);
-        if ((fire == false && musicmode == false) || (fire2 == false && musicmode == false))
+        if ((SwitchActive(fire) && SwitchActive(musicmode)) || (SwitchActive(fire2) && SwitchActive(musicmode)))
         {
           if (WANDLEDSTATUS != WARNING && WANDLEDSTATUS != FASTWARNING)
           {
+            #ifdef SERIAL_DEBUG
+            Serial.print("WANDLEDSTATUS --> FIRING\n");
+            #endif
             WANDLEDSTATUS = FIRING;
           }
           if (IsFiring == false)
           {
-            if (fire2 == false && fire == true && WANDLEDSTATUS != WARNING) 
+            if (SwitchActive(fire2) && !SwitchActive(fire) && WANDLEDSTATUS != WARNING) 
             {
+              #ifdef SERIAL_DEBUG
+              Serial.print("START Firing\n");
+              #endif
               if (THEME != MOVIE)
               {
                 PlaySoundTrack(FIRING);
@@ -397,7 +460,7 @@ void loop()
               BarGraph.initiateVariables(FIRE2);
               BarGraph.clearLEDs();
             }
-            else if ((fire2 == true || fire == false) && WANDLEDSTATUS != WARNING)
+            else if ((!SwitchActive(fire2) || SwitchActive(fire)) && WANDLEDSTATUS != WARNING)
             {
               PlaySoundTrack(FIRING);
               BarGraph.initiateVariables(FIRE1);
@@ -407,13 +470,16 @@ void loop()
             firingStateMillis = currentMillis;
             IsFiring = true;
           }
-          if (fire2 == false && fire == true)
+          if (SwitchActive(fire2) && !SwitchActive(fire))
           {
+            #ifdef SERIAL_DEBUG
+            Serial.print("Firing More\n");
+            #endif
             setWandLightState(OrangeHatLED, 1, 0); // Set gun button 2 LED white
             BarGraph.sequenceFire2(currentMillis);
             digitalWrite(RUMBLE, HIGH);
           }
-          else if (fire == false && fire2 == true)
+          else if (SwitchActive(fire) && !SwitchActive(fire2))
           {
             BarGraph.sequenceFire1(currentMillis);
             digitalWrite(RUMBLE, HIGH);
@@ -442,6 +508,9 @@ void loop()
         }
         else // ***** Fire has stopped, Check if venting is required, reset ***** //
         {
+          #ifdef SERIAL_DEBUG
+            Serial.print("Not Firing\n");
+          #endif
           /*
               If you were just firing, reset things back to normal
           */
@@ -482,6 +551,9 @@ void loop()
             */
             if (WANDLEDSTATUS == FASTWARNING)
             {
+              #ifdef SERIAL_DEBUG
+              Serial.print("Venting\n");
+              #endif
               myDFPlayer.play(ventTrack);
               BarGraph.initiateVariables(BGVENT);
 
@@ -539,6 +611,9 @@ void loop()
         musicmodestart = false;
       }
     }
+    #ifdef SERIAL_DEBUG
+      Serial.print("WANDLEDSTATUS-->WANDONLY\n");
+    #endif
     WANDLEDSTATUS = WANDONLY;
     WandLightState(currentMillis);
     BarGraph.sequenceStart(currentMillis);
@@ -590,7 +665,9 @@ void loop()
   }
   PackLEDs.Update();
   wandLights.show();
-  //delay(1);
+// #ifdef SERIAL_DEBUG
+//   delay(1 * 1000);
+// #endif
 }
 
 /*
@@ -638,6 +715,12 @@ void WandFire(unsigned long currentMillis)
  */
   void PackLEDsComplete()
 {
+
+  #ifdef SERIAL_DEBUG
+    Serial.print("PackLEDsComplete: STATUS=");
+    Serial.print(STATUS);
+    Serial.print("\n");
+  #endif
   if (STATUS == BOOTING)
   {
     STATUS = BOOTED;
@@ -910,7 +993,7 @@ void PlaySoundTrack(int Track) //enum WandSLEDState { ALLOFF, WANDONLY, NORMAL, 
       }
       else if (Track == FASTWARNING)
       {
-        if (fire == true && fire2 == false)
+        if (!SwitchActive(fire) && SwitchActive(fire2))
         {
           myDFPlayer.loop(warnCrossStreams);
         }
@@ -985,7 +1068,6 @@ void PlaySoundTrack(int Track) //enum WandSLEDState { ALLOFF, WANDONLY, NORMAL, 
       }
       break;
   }
-
 }
 
 /*
@@ -993,11 +1075,11 @@ void PlaySoundTrack(int Track) //enum WandSLEDState { ALLOFF, WANDONLY, NORMAL, 
  */
 void getWandSTATUS()
 {
-  if (startwand == true and startpack == true)
+  if (SwitchActive(startwand) and SwitchActive(startpack))
   {
     WANDSTATUS = ON_PACK;
   }
-  else if (startwand == true and startpack == false)
+  else if (SwitchActive(startwand) and !SwitchActive(startpack))
   {
     WANDSTATUS = ON;
   }
